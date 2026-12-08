@@ -49,4 +49,9 @@ patchAsset(0x1726d08, 0x3bba490, [
   ],
 ]);
 
+// Both stylesheets define the default keyboard focus ring.
+const focusRing = [['--color-focus-ring:#ea80ff', '--color-focus-ring:var(--color-brand)']];
+patchAsset(0x5e99a4, 0x3bb58b0, focusRing);
+patchAsset(0x13317dd, 0x3bb8e50, focusRing);
+
 fs.writeFileSync(outputPath, binary, { flag: 'wx', mode: 0o700 });

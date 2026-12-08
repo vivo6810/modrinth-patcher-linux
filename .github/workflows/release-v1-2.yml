@@ -1,0 +1,44 @@
+name: Publish v1.2
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-v1-2.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: modrinth-patcher-release-v1-2
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and inspect AppImage
+        run: |
+          donor="$RUNNER_TEMP/appimagetool.AppImage"
+          curl --fail --location --silent --show-error -o "$donor" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $donor" | sha256sum --check
+          chmod +x "$donor"
+          python3 make-image.py "$donor"
+          ./modrinthpatcher-linux.apimage --appimage-extract
+          cmp patcher/AppRun squashfs-root/AppRun
+          cmp patcher/patch.cjs squashfs-root/patch.cjs
+          test "$(find squashfs-root -type f | wc -l)" -eq 2
+          bash -n squashfs-root/AppRun
+          node --check squashfs-root/patch.cjs
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.2 >/dev/null 2>&1; then
+            gh release view v1.2
+            exit 0
+          fi
+          gh release create v1.2 modrinthpatcher-linux.apimage \
+            --target "$GITHUB_SHA" --title "Better navigation using Tab" \
+            --notes "The default keyboard focus ring now uses Modrinth green. Includes the v1.1 sidebar and Home page improvements."
