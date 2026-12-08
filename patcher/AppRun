@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+app=com.modrinth.ModrinthApp
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+install_dir="$data_home/modrinth-promo-patcher"
+installed="$install_dir/Modrinth-Patcher.AppImage"
+desktop="$data_home/applications/$app.desktop"
+marker='X-Modrinth-Promo-Patcher=true'
+
+install_menu_entry() {
+    [[ -f "${APPIMAGE:-}" ]] || die "Run the installer directly from its AppImage."
+    if [[ -e "$desktop" ]] && ! grep -Fxq "$marker" "$desktop"; then
+        die "An existing custom Modrinth menu entry is at $desktop."
+    fi
+    case "$installed" in
+        *['"\$`']*|*$'\n'*|*$'\r'*) die "The application data path contains a character unsupported by this installer." ;;
+    esac
+    mkdir -p -- "$install_dir" "$(dirname -- "$desktop")"
+    local staged_image staged_entry
+    staged_image=$(mktemp -- "$install_dir/.patcher.XXXXXXXX")
+    staged_entry=$(mktemp -- "$(dirname -- "$desktop")/.modrinth.XXXXXXXX")
+    trap 'rm -f -- "${staged_image:-}" "${staged_entry:-}"' RETURN
+    install -m 755 -- "$APPIMAGE" "$staged_image"
+    {
+        printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Modrinth App'
+        printf '%s\n' 'Comment=Launch Modrinth with sidebar promos hidden on supported builds'
+        printf 'Exec="%s" --appimage-extract-and-run --launch %%U\n' "${installed//%/%%}"
+        printf '%s\n' "Icon=$app" 'Terminal=false' 'Categories=Game;' 'MimeType=x-scheme-handler/modrinth;' "$marker"
+    } > "$staged_entry"
+    chmod 644 -- "$staged_entry"
+    mv -fT -- "$staged_image" "$installed"
+    mv -fT -- "$staged_entry" "$desktop"
+    trap - RETURN
+    printf '%s\n' "Installed. Open Modrinth App from your app menu."
+}
+
+case "${1:-}" in
+    --install) install_menu_entry; exit 0 ;;
+    --uninstall)
+        if [[ -f "$desktop" ]] && grep -Fxq "$marker" "$desktop"; then
+            rm -- "$desktop"
+        fi
+        rm -f -- "$installed"
+        rmdir -- "$install_dir" 2>/dev/null || true
+        printf '%s\n' "The default Modrinth menu entry is restored."
+        exit 0 ;;
+esac
+
+from_menu=false
+if [[ "${1:-}" == --launch ]]; then
+    from_menu=true
+    shift
+fi
+
+unsupported() {
+    if "$from_menu"; then
+        if command -v notify-send >/dev/null; then
+            notify-send "Modrinth Patcher" "This build needs a new patch. Opening standard Modrinth." || true
+        fi
+        exec flatpak run --system "$ref" "$@"
+    fi
+    die "This Modrinth build needs a new patch."
+}
+
+original_hash=d3a17734dcca8505a099229e71087728c536fd98eba70e837580527faba9e73a
+patched_hash=aa4737f4aa69a68c804294fea51791d071e4aac19c9cb160bb3b4eb52ebff4b5
+command -v flatpak >/dev/null || die "Flatpak is required."
+ref="$app/x86_64/stable"
+location=$(flatpak info --system --show-location "$ref")
+original="$location/files/bin/modrinth-app-wrapped"
+hash=$(sha256sum -- "$original")
+[[ "${hash%% *}" == "$original_hash" ]] || unsupported "$@"
+if [[ "${1:-}" == --check ]]; then
+    printf '%s\n' "Compatible Modrinth Flatpak verified."
+    exit 0
+fi
+if flatpak ps --columns=application | grep -Fxq "$app"; then
+    die "Close Modrinth before launching the patched copy."
+fi
+
+cache="$HOME/.var/app/$app/cache"
+mkdir -p -- "$cache"
+dir=$(mktemp -d -- "$cache/modrinth-patcher.XXXXXXXX")
+cleanup() { rm -f -- "$dir/modrinth-app-wrapped"; rmdir -- "$dir"; }
+trap cleanup EXIT
+patched="$dir/modrinth-app-wrapped"
+cp -- "$original" "$patched"
+chmod u+rwx -- "$patched"
+
+# Replace the compressed frontend asset and update its recorded length.
+dd if="$(dirname -- "$0")/sidebar.br" of="$patched" bs=1 seek=$((0x190d873)) conv=notrunc status=none
+printf '\276\126\004\000\000\000\000\000' |
+    dd of="$patched" bs=1 seek=$((0x3bbb610)) conv=notrunc status=none
+hash=$(sha256sum -- "$patched")
+[[ "${hash%% *}" == "$patched_hash" ]] || die "Patched executable checksum mismatch."
+
+# Run the stock wrapper to preserve its environment and Wayland application ID.
+flatpak run --system --command=/bin/bash "$ref" -c '
+    patched="$XDG_CACHE_HOME/$1/modrinth-app-wrapped"
+    shift
+    [[ -x "$patched" ]] || exit 1
+    exec() {
+        [[ "$#" -ge 3 && "$1" == -a && "$3" == /app/bin/modrinth-app-wrapped ]] || exit 1
+        builtin exec -a "$2" "$patched" "${@:4}"
+    }
+    source /app/bin/modrinth-app "$@"
+' modrinth-patcher "${dir##*/}" "$@"
