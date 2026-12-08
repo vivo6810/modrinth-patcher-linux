@@ -1,16 +1,16 @@
-name: Publish v1.0
+name: Publish v1.1
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/release-v1.yml]
+    paths: [.github/workflows/release-v1-1.yml]
 
 permissions:
   contents: write
 
 concurrency:
-  group: modrinth-patcher-release-v1
+  group: modrinth-patcher-release-v1-1
 
 jobs:
   release:
@@ -25,7 +25,7 @@ jobs:
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $donor" | sha256sum --check
           chmod +x "$donor"
           python3 make-image.py "$donor"
-          ./modrinthpatcher.AppImage --appimage-extract
+          ./modrinthpatcher-linux.apimage --appimage-extract
           cmp patcher/AppRun squashfs-root/AppRun
           cmp patcher/patch.cjs squashfs-root/patch.cjs
           test "$(find squashfs-root -type f | wc -l)" -eq 2
@@ -35,10 +35,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0 >/dev/null 2>&1; then
-            gh release view v1.0
+          if gh release view v1.1 >/dev/null 2>&1; then
+            gh release view v1.1
             exit 0
           fi
-          gh release create v1.0 modrinthpatcher.AppImage \
-            --target "$GITHUB_SHA" --title "v1.0" \
-            --notes "One-time menu installer for the supported system Flathub build of Modrinth 0.24.0 on Linux x86-64. Requires Node.js to generate the patch locally. See the README for setup and compatibility."
+          gh release create v1.1 modrinthpatcher-linux.apimage \
+            --target "$GITHUB_SHA" --title "UI improvement" \
+            --notes "The sidebar now uses a solid theme background. The Home page shows New instance as plain green text. Supports the same system Flathub build on Linux x86-64. See the README for the one-time install command."

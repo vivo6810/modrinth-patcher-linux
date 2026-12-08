@@ -72,6 +72,6 @@ absent = 0xffffffffffffffff
 image[:96] = pack('IIIIIHHHHHHQQQQQQQQ', 0x73717368, len(files)+1, 0,
                   block_size, 0, 1, 17, 0x0210, 1, 4, 0, root, len(image),
                   id_table, absent, inode_table, directory_table, absent, absent)
-out = pathlib.Path('modrinthpatcher.AppImage')
+out = pathlib.Path('modrinthpatcher-linux.apimage')
 out.write_bytes(prefix + image)
 out.chmod(0o755)
