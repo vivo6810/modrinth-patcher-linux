@@ -1,0 +1,48 @@
+name: Publish temporary Windows collector
+
+on:
+  push:
+    branches: [temp-windows-collector]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recreate and verify the collector
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pack node-win-x64@24.22.3 --silent
+          echo 'e284d488d0c7ed4cac1661a5af10a034e42a112689b329f4d0e2551e868462fd  node-win-x64-24.22.3.tgz' | sha256sum --check
+          tar -xzf node-win-x64-24.22.3.tgz package/bin/node.exe
+          npm install --ignore-scripts --no-audit --no-fund postject@1.0.0-alpha.6
+          base64 --decode windows-collector/collector-sea.b64 > collector.blob
+          echo 'eb7870504f0102aa5e768cc3eed34de03971905d5d3609c3dfb0418db8e473f5  collector.blob' | sha256sum --check
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          binary = bytearray(Path('package/bin/node.exe').read_bytes())
+          header = struct.unpack_from('<I', binary, 60)[0]
+          security = header + 24 + 112 + 4 * 8
+          offset, size = struct.unpack_from('<II', binary, security)
+          if size:
+              assert offset + size == len(binary)
+              del binary[offset:]
+              struct.pack_into('<II', binary, security, 0, 0)
+          Path('Modrinth-Data-Collector-Windows-x64.exe').write_bytes(binary)
+          PY
+          node_modules/.bin/postject Modrinth-Data-Collector-Windows-x64.exe NODE_SEA_BLOB collector.blob \
+            --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+          echo 'c0d3e048194a53624956cbbc2cb991756222f2a5596655b2567c59b10a2647db  Modrinth-Data-Collector-Windows-x64.exe' | sha256sum --check
+      - name: Publish temporary prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create temp Modrinth-Data-Collector-Windows-x64.exe \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Temp — Windows data collector" \
+            --notes "Temporary Windows x64 compatibility collector. Open Modrinth, run the collector, and confirm to copy the installed executable and create report.txt. It prints the output folder and uploads nothing. This unsigned preview has not yet been run on Windows."
