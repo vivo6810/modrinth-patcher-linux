@@ -3,8 +3,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const zlib = require('node:zlib');
 
-const binaryPath = process.argv[2];
-if (!binaryPath) throw new Error('Usage: node patch.cjs /path/to/modrinth-app-wrapped');
+const [binaryPath, outputPath] = process.argv.slice(2);
+if (!binaryPath || !outputPath) throw new Error('Usage: node patch.cjs INPUT OUTPUT');
 
 const binary = fs.readFileSync(binaryPath);
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -31,6 +31,5 @@ const asset = zlib.brotliCompressSync(source, {
 assert.ok(asset.length <= assetLength, 'Patched asset exceeds the original slot');
 asset.copy(binary, assetOffset);
 binary.writeBigUInt64LE(BigInt(asset.length), lengthOffset);
-assert.equal(sha256(binary), 'aa4737f4aa69a68c804294fea51791d071e4aac19c9cb160bb3b4eb52ebff4b5',
-  'Build output differs from the verified patch. Check the Node.js and Brotli versions.');
-fs.writeFileSync('patcher/sidebar.br', asset);
+assert.deepEqual(zlib.brotliDecompressSync(asset), Buffer.from(source));
+fs.writeFileSync(outputPath, binary, { flag: 'wx', mode: 0o700 });

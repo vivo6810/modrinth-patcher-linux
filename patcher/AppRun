@@ -8,12 +8,31 @@ install_dir="$data_home/modrinth-promo-patcher"
 installed="$install_dir/Modrinth-Patcher.AppImage"
 desktop="$data_home/applications/$app.desktop"
 marker='X-Modrinth-Promo-Patcher=true'
+receipt="$install_dir/installed.sha256"
+
+menu_owned() {
+    [[ -f "$desktop" && ! -L "$desktop" ]] && grep -Fxq "$marker" "$desktop"
+}
+
+installed_owned() {
+    [[ -f "$receipt" && ! -L "$receipt" && -f "$installed" && ! -L "$installed" ]] || return 1
+    local expected current
+    read -r expected < "$receipt" || return 1
+    current=$(sha256sum < "$installed") || return 1
+    [[ "${current%% *}" == "$expected" ]]
+}
 
 install_menu_entry() {
     [[ -f "${APPIMAGE:-}" ]] || die "Run the installer directly from its AppImage."
-    if [[ -e "$desktop" ]] && ! grep -Fxq "$marker" "$desktop"; then
+    if [[ -e "$desktop" || -L "$desktop" ]] && ! menu_owned; then
         die "An existing custom Modrinth menu entry is at $desktop."
     fi
+    if [[ -e "$installed" || -L "$installed" ]]; then
+        if ! installed_owned && ! menu_owned; then
+            die "An existing file occupies $installed."
+        fi
+    fi
+    require_node
     case "$installed" in
         *['"\$`']*|*$'\n'*|*$'\r'*) die "The application data path contains a character unsupported by this installer." ;;
     esac
@@ -30,21 +49,25 @@ install_menu_entry() {
         printf '%s\n' "Icon=$app" 'Terminal=false' 'Categories=Game;' 'MimeType=x-scheme-handler/modrinth;' "$marker"
     } > "$staged_entry"
     chmod 644 -- "$staged_entry"
+    local checksum
+    checksum=$(sha256sum < "$staged_image")
     mv -fT -- "$staged_image" "$installed"
+    printf '%s\n' "${checksum%% *}" > "$receipt"
     mv -fT -- "$staged_entry" "$desktop"
     trap - RETURN
     printf '%s\n' "Installed. Open Modrinth App from your app menu."
 }
 
 case "${1:-}" in
-    --install) install_menu_entry; exit 0 ;;
     --uninstall)
-        if [[ -f "$desktop" ]] && grep -Fxq "$marker" "$desktop"; then
+        if menu_owned; then
             rm -- "$desktop"
         fi
-        rm -f -- "$installed"
-        rmdir -- "$install_dir" 2>/dev/null || true
-        printf '%s\n' "The default Modrinth menu entry is restored."
+        if installed_owned; then
+            rm -- "$installed" "$receipt"
+            rmdir -- "$install_dir" 2>/dev/null || true
+        fi
+        printf '%s\n' "Patcher menu entry removed if present."
         exit 0 ;;
 esac
 
@@ -53,6 +76,17 @@ if [[ "${1:-}" == --launch ]]; then
     from_menu=true
     shift
 fi
+
+problem() {
+    printf '%s\n' "$*" >&2
+    if "$from_menu" && command -v notify-send >/dev/null; then
+        notify-send "Modrinth Patcher" "$*" || true
+    fi
+}
+
+require_node() {
+    command -v node >/dev/null || die "Node.js is required to generate the patch locally."
+}
 
 unsupported() {
     if "$from_menu"; then
@@ -65,19 +99,30 @@ unsupported() {
 }
 
 original_hash=d3a17734dcca8505a099229e71087728c536fd98eba70e837580527faba9e73a
-patched_hash=aa4737f4aa69a68c804294fea51791d071e4aac19c9cb160bb3b4eb52ebff4b5
-command -v flatpak >/dev/null || die "Flatpak is required."
+command -v flatpak >/dev/null || { problem "Flatpak is required. This patcher supports the system Flathub installation."; exit 1; }
 ref="$app/x86_64/stable"
-location=$(flatpak info --system --show-location "$ref")
+if ! location=$(flatpak info --system --show-location "$ref" 2>/dev/null) || [[ -z "$location" ]]; then
+    problem "System Modrinth Flatpak not found. Install it from Flathub before using this patcher."
+    exit 1
+fi
 original="$location/files/bin/modrinth-app-wrapped"
-hash=$(sha256sum -- "$original")
+if ! hash=$(sha256sum < "$original"); then
+    problem "Could not read the Modrinth executable. Try reinstalling or updating the system Flatpak."
+    exit 1
+fi
 [[ "${hash%% *}" == "$original_hash" ]] || unsupported "$@"
+if [[ "${1:-}" == --install ]]; then
+    install_menu_entry
+    exit 0
+fi
 if [[ "${1:-}" == --check ]]; then
+    require_node
     printf '%s\n' "Compatible Modrinth Flatpak verified."
     exit 0
 fi
 if flatpak ps --columns=application | grep -Fxq "$app"; then
-    die "Close Modrinth before launching the patched copy."
+    problem "Close Modrinth before launching the patched copy."
+    exit 1
 fi
 
 cache="$HOME/.var/app/$app/cache"
@@ -86,15 +131,14 @@ dir=$(mktemp -d -- "$cache/modrinth-patcher.XXXXXXXX")
 cleanup() { rm -f -- "$dir/modrinth-app-wrapped"; rmdir -- "$dir"; }
 trap cleanup EXIT
 patched="$dir/modrinth-app-wrapped"
-cp -- "$original" "$patched"
-chmod u+rwx -- "$patched"
-
-# Replace the compressed frontend asset and update its recorded length.
-dd if="$(dirname -- "$0")/sidebar.br" of="$patched" bs=1 seek=$((0x190d873)) conv=notrunc status=none
-printf '\276\126\004\000\000\000\000\000' |
-    dd of="$patched" bs=1 seek=$((0x3bbb610)) conv=notrunc status=none
-hash=$(sha256sum -- "$patched")
-[[ "${hash%% *}" == "$patched_hash" ]] || die "Patched executable checksum mismatch."
+if ! command -v node >/dev/null || ! node "$(dirname -- "$0")/patch.cjs" "$original" "$patched"; then
+    problem "Could not generate the local patch. Install Node.js and try again."
+    if "$from_menu"; then
+        flatpak run --system "$ref" "$@"
+        exit
+    fi
+    exit 1
+fi
 
 # Run the stock wrapper to preserve its environment and Wayland application ID.
 flatpak run --system --command=/bin/bash "$ref" -c '
