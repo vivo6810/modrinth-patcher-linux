@@ -4,6 +4,8 @@ Hide the **Modrinth Hosting banner** and **Modrinth+ promo card** in the Modrint
 
 ## Compatibility
 
+**Flatpak only. Requires the system-installed x86-64 Modrinth App from Flathub and the supported build listed below.**
+
 - Linux x86-64 with the system-installed Flathub package `com.modrinth.ModrinthApp`.
 - Modrinth 0.24.0, verified against Flatpak commit `5e20f2487a3dcab2a5116978e4483545253b8be7c9cfc707175d57a6b82e568b`. The Flatpak version label for this deployment may display 0.23.1.
 - Compatibility is determined by the executable's SHA-256. The menu entry persists across upgrades. When an update replaces the executable with an unsupported build, the entry launches stock Modrinth.
