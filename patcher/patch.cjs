@@ -17,6 +17,10 @@ const assetLength = Number(binary.readBigUInt64LE(lengthOffset));
 let source = zlib.brotliDecompressSync(binary.subarray(assetOffset, assetOffset + assetLength)).toString('utf8');
 
 for (const [before, after] of [
+  [
+    'b(`div`,{class:p([`app-sidebar mt-px relative',
+    'b(`div`,{style:{background:`var(--color-bg)`},class:p([`app-sidebar mt-px relative',
+  ],
   ['i.showAd?{paddingBottom:', 'false?{paddingBottom:'],
   ['e.showAd||c(E)?', 'c(E)?'],
   ['e.showAd?(m(),M(GD,{key:0,onUpgradeHeight:', 'false?(m(),M(GD,{key:0,onUpgradeHeight:'],
