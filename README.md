@@ -1,34 +1,45 @@
-# Modrinth Patcher for Linux
+# Modrinth Patcher
 
-Hide the **Modrinth Hosting banner** and **Modrinth+ promo card** in the Modrinth App sidebar. The sidebar uses a solid theme background, the default keyboard focus ring is green, and the Home page’s **New instance** badge appears as plain green text. The installer adds a per-user app-menu entry. It runs a cached patched executable in the existing Flatpak sandbox, using your existing instances, saves, and accounts.
+An unofficial patcher for the Modrinth App. It removes sidebar promotions, gives the sidebar a solid background, simplifies the **New instance** label, and turns the default keyboard focus ring green. The original Modrinth executable stays in place. Both launchers generate their patched copy locally.
 
-## Compatibility
+## Downloads
 
-**Flatpak only. Requires the system-installed x86-64 Modrinth App from Flathub and a compatible build.**
+| Platform | File | Supported Modrinth installation |
+| --- | --- | --- |
+| Linux x86-64 | `modrinthpatcher-linux.AppImage` | **System-installed Flathub Flatpak only** |
+| Windows x64 preview | `Modrinth-Patcher-Windows-x64.exe` | **Official Modrinth App 0.24.0**, exact build listed below |
 
-- Node.js 22 or newer is recommended when generating a patch. The launcher also uses `flock` from util-linux.
-- Modrinth 0.24.0, verified against Flatpak commit `5e20f2487a3dcab2a5116978e4483545253b8be7c9cfc707175d57a6b82e568b`. The Flatpak version label for this deployment may display 0.23.1.
-- The patcher looks for matching embedded frontend assets after upgrades. It caches by executable and patch-script SHA-256. If the UI no longer matches, the menu entry launches stock Modrinth.
+Get both files from [GitHub Releases](../../releases). The temporary Windows data collector is a separate diagnostic download.
 
-## Install
+## Linux
 
-Download `modrinthpatcher-linux.apimage` from [Releases](../../releases). Open a terminal in the download directory, and run:
+Install the x86-64 system Flatpak from Flathub first. The patcher uses Node.js to generate a new patch (Node.js 22 or later recommended) and `flock` from util-linux. From your download folder, run:
 
 ```bash
-chmod +x modrinthpatcher-linux.apimage
-./modrinthpatcher-linux.apimage --appimage-extract-and-run --install
+chmod +x modrinthpatcher-linux.AppImage
+./modrinthpatcher-linux.AppImage --appimage-extract-and-run --install
 ```
 
-Open **Modrinth App** from your application menu. Setup is per user and requires no elevated privileges. If Modrinth is already running, the patcher asks you to close it, waits, then starts the patched copy. Use `--check` in place of `--install` to check compatibility. Use `--uninstall` to remove the custom menu entry and restore the default launcher.
+Open **Modrinth App** from your application menu. If Modrinth is already open, the patcher asks you to close it, then opens the patched copy. It reuses the cached copy on subsequent launches. If a Flatpak update changes the UI beyond what the patcher recognizes, the menu entry opens standard Modrinth.
 
-## Build from source
+Use `--check` to check compatibility or `--uninstall` to remove the custom menu entry. The Linux path was verified against Modrinth 0.24.0, Flathub commit `5e20f2487a3dcab2a5116978e4483545253b8be7c9cfc707175d57a6b82e568b`. That deployment may show 0.23.1 in its Flatpak metadata.
 
-Requires Python 3 and a trusted executable x86-64 Type 2 AppImage to supply the AppImage runtime. Run from the repository root:
+## Windows x64 preview
+
+1. Install the official Windows x64 Modrinth App 0.24.0.
+2. Double-click `Modrinth-Patcher-Windows-x64.exe`. If it prompts for a file, select the installed `Modrinth App.exe`.
+3. Close Modrinth if prompted. The patcher creates a verified copy under `%LOCALAPPDATA%\ModrinthPatcher` and launches it. Run the patcher again to open that copy later.
+
+Node.js is bundled. This preview accepts the installed binary with SHA-256 `d7fd3c4d85d7129b6ae1028c64d08ad5ae7e379425b20dc0d9b89a40f6d58c30`. We verified patch generation against that exact executable. The Windows desktop launch still needs a live test. The preview is unsigned. Your normal Modrinth shortcut continues to launch the installed app.
+
+## Build and source
+
+Build the Linux AppImage with Python 3 and a trusted executable x86-64 Type 2 AppImage as the runtime donor:
 
 ```bash
 python3 make-image.py /path/to/runtime-donor.AppImage
 ```
 
-For the supported system Flatpak, the input executable is `files/bin/modrinth-app-wrapped` under the path printed by `flatpak info --system --show-location com.modrinth.ModrinthApp`. The generator locates the embedded frontend assets, patches them and verifies the replacements before caching them. The repository contains the patcher source. The AppImage contains the patcher and AppImage runtime. It generates the replacement frontend locally from the installed Flatpak executable and reuses the cached result on later launches.
+The Windows entry point is in [windows/main.cjs](windows/main.cjs). The release workflow packages the verified Node.js payload and checks the final executable digest before publication. The shipped patchers contain no copy of the Modrinth app.
 
-This is an unofficial project. See [LICENSE](LICENSE) for the patcher source and [Modrinth's upstream repository](https://github.com/modrinth/code/tree/v0.24.0) for the app's source and licensing.
+See [LICENSE](LICENSE) and the [upstream Modrinth source](https://github.com/modrinth/code/tree/v0.24.0).

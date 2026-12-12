@@ -25,7 +25,7 @@ jobs:
           echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $donor" | sha256sum --check
           chmod +x "$donor"
           python3 make-image.py "$donor"
-          ./modrinthpatcher-linux.apimage --appimage-extract
+          ./modrinthpatcher-linux.AppImage --appimage-extract
           cmp patcher/AppRun squashfs-root/AppRun
           cmp patcher/patch.cjs squashfs-root/patch.cjs
           test "$(find squashfs-root -type f | wc -l)" -eq 2
@@ -39,6 +39,6 @@ jobs:
             gh release view v1.1
             exit 0
           fi
-          gh release create v1.1 modrinthpatcher-linux.apimage \
+          gh release create v1.1 modrinthpatcher-linux.AppImage \
             --target "$GITHUB_SHA" --title "UI improvement" \
             --notes "The sidebar now uses a solid theme background. The Home page shows New instance as plain green text. Supports the same system Flathub build on Linux x86-64. See the README for the one-time install command."

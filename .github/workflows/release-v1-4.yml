@@ -1,0 +1,61 @@
+name: Publish v1.4
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-v1-4.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify the Windows patcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm pack node-win-x64@24.22.3 --silent
+          echo 'e284d488d0c7ed4cac1661a5af10a034e42a112689b329f4d0e2551e868462fd  node-win-x64-24.22.3.tgz' | sha256sum --check
+          tar -xzf node-win-x64-24.22.3.tgz package/bin/node.exe
+          npm install --ignore-scripts --no-audit --no-fund postject@1.0.0-alpha.6
+          base64 --decode windows/patcher-sea.b64 > patcher.blob
+          echo '434c1a5a8eda72165c4f5b1b1adea14c7934b4e3d5dcae9b5729d11df1e6fc8c  patcher.blob' | sha256sum --check
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          binary = bytearray(Path('package/bin/node.exe').read_bytes())
+          header = struct.unpack_from('<I', binary, 60)[0]
+          security = header + 24 + 112 + 4 * 8
+          offset, size = struct.unpack_from('<II', binary, security)
+          if size:
+              assert offset + size == len(binary)
+              del binary[offset:]
+              struct.pack_into('<II', binary, security, 0, 0)
+          Path('Modrinth-Patcher-Windows-x64.exe').write_bytes(binary)
+          PY
+          node_modules/.bin/postject Modrinth-Patcher-Windows-x64.exe NODE_SEA_BLOB patcher.blob \
+            --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+          echo '65b2643ff311c1bfd3f3b3bb694783623f435a4a1d51cf10a1a6e1cd5c086193  Modrinth-Patcher-Windows-x64.exe' | sha256sum --check
+      - name: Build and verify the Linux AppImage
+        run: |
+          donor="$RUNNER_TEMP/runtime-donor.AppImage"
+          curl --fail --location --silent --show-error -o "$donor" \
+            https://github.com/vivaan6810/modrinth-patcher-linux/releases/download/v1.3/modrinthpatcher-linux.apimage
+          echo "07cdb2dec60971b965a1596a1e05eb818d68e3a4deeb5728b197822f8696a081  $donor" | sha256sum --check
+          chmod +x "$donor"
+          python3 make-image.py "$donor"
+          ./modrinthpatcher-linux.AppImage --appimage-extract
+          cmp patcher/AppRun squashfs-root/AppRun
+          cmp patcher/patch.cjs squashfs-root/patch.cjs
+          bash -n squashfs-root/AppRun
+          node --check squashfs-root/patch.cjs
+      - name: Publish v1.4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.4 modrinthpatcher-linux.AppImage Modrinth-Patcher-Windows-x64.exe \
+            --target "$GITHUB_SHA" --title "v1.4 — Windows x64 preview" \
+            --notes "Adds a standalone Windows x64 preview for the verified Modrinth App 0.24.0 build. Patch generation was tested against the uploaded binary. Windows desktop launch remains untested. The Linux download now uses the correct .AppImage extension and still targets system Flathub Flatpak."
